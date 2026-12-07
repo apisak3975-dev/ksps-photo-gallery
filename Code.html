@@ -1,0 +1,366 @@
+var _READ_CACHE={};
+/** KSPS CAMERA TEAM | Backend - Google Apps Script
+ * สร้างโปรเจกต์ Apps Script แบบ standalone แล้วเพิ่มไฟล์ HTML ชื่อ Index
+ * รัน setupSystem() หนึ่งครั้งจากบัญชีเจ้าของระบบ
+ */
+const APP = { NAME:'KSPS Camera Team', VERSION:'1.0.0', TZ:'Asia/Bangkok', PROP_DB:'KSPS_CAMERA_DB_ID', PROP_DRIVE:'KSPS_CAMERA_DRIVE_ID', SESSION_SECONDS:21600 };
+const SCHEMA = {
+ Students:['studentId','studentCode','firstName','lastName','nickname','classLevel','room','photoUrl','groupIds','joinDate','currentLevelId','memberStatus','publicProfile','bio','createdAt','updatedAt'],
+ Teachers:['teacherId','teacherCode','fullName','role','status','createdAt'],
+ Users:['userId','username','passwordHash','passwordSalt','role','referenceId','mustChangePassword','isActive','lastLogin','failedAttempts','createdAt'],
+ Groups:['groupId','groupName','description','isActive'],
+ Levels:['levelId','levelCode','levelName','sequence','description','isActive'],
+ LevelRequirements:['requirementId','levelId','requiredSkillCount','requiredHours','requiredEvents','minimumExamScore','requireTeacherApproval'],
+ LevelHistory:['historyId','studentId','fromLevelId','toLevelId','approvedBy','approvedAt','remarks'],
+ LevelHistory:['historyId','studentId','fromLevelId','toLevelId','approvedBy','approvedAt','remarks'],
+ SkillCategories:['categoryId','categoryName','description','sequence','isActive'],
+ Skills:['skillId','categoryId','skillCode','skillName','description','instruction','levelId','fullScore','passingScore','examType','sequence','isRequired','isActive'],
+ ExamRecords:['examId','studentId','skillId','teacherId','examDate','score','result','feedback','evidenceUrl','createdAt'],
+ SkillRecords:['recordId','studentId','skillId','examId','certificationStatus','approvedBy','approvedAt'],
+ Events:['eventId','eventName','description','eventType','startDateTime','endDateTime','location','teacherId','status','createdAt'],
+ Assignments:['assignmentId','eventId','studentId','assignedBy','dutyName','expectedHours','assignmentStatus','assignedAt'],
+ WorkRecords:['workId','assignmentId','studentId','eventId','actualHours','workDate','attendanceStatus','workStatus','evaluatedBy','approvedBy','approvedAt','remarks'],
+ Evaluations:['evaluationId','workId','studentId','teacherId','responsibilityScore','punctualityScore','photographyScore','teamworkScore','equipmentCareScore','deliveryScore','totalScore','feedback','evaluatedAt'],
+ PublicReviews:['reviewId','studentId','rating','comment','reviewerName','reviewDate','moderationStatus','isVisibleToStudent','isVisibleToTeacher'],
+ Reports:['reportId','studentId','category','subject','detail','attachmentUrl','status','assignedTeacherId','response','createdAt','updatedAt'],
+ Notifications:['notificationId','userId','title','message','type','referenceId','isRead','createdAt'],
+ Settings:['settingKey','settingValue','description','updatedAt'],
+ AuditLogs:['logId','userId','action','module','referenceId','oldValue','newValue','createdAt']
+};
+const LEVELS = [
+ ['LV1','BEGINNER','Beginner – มือใหม่',1,'เรียนรู้พื้นฐานกล้องและการดูแลอุปกรณ์',true],
+ ['LV2','TRAINEE','Trainee – ฝึกหัด',2,'ฝึกทักษะและทำงานร่วมกับรุ่นพี่',true],
+ ['LV3','OPERATOR','Operator – ปฏิบัติงาน',3,'สามารถรับผิดชอบงานถ่ายภาพตามที่ได้รับมอบหมาย',true],
+ ['LV4','PROFESSIONAL','Professional – มืออาชีพ',4,'มีความชำนาญและช่วยดูแลสมาชิกใหม่',true]
+];
+const GROUPS = [
+ ['GR01','ตากกล้องสภานักเรียน','ทีมถ่ายภาพกิจกรรมสภานักเรียน',true],['GR02','ตากกล้องโรงเรียน PR TEAM','ทีมประชาสัมพันธ์โรงเรียน',true],['GR03','ตากกล้องชุมนุม SP Studio','ชุมนุมถ่ายภาพและสื่อสร้างสรรค์',true],['GR04','ตากกล้องกิจกรรมลูกเสือ','ทีมบันทึกภาพกิจกรรมลูกเสือ',true],['GR05','ตากกล้องกิจกรรมสาธารณประโยชน์','ทีมบันทึกภาพกิจกรรมจิตอาสา',true],['GR06','ตากกล้องกิจกรรม TO BE NUMBER ONE','ทีมบันทึกภาพกิจกรรม TO BE NUMBER ONE',true]
+];
+const CATEGORIES = [
+ ['CAT01','Camera Basics','ความรู้พื้นฐานเกี่ยวกับกล้อง',1,true],['CAT02','Composition','องค์ประกอบภาพ',2,true],['CAT03','Event Photography','ทักษะการถ่ายภาพกิจกรรม',3,true],['CAT04','Equipment','การใช้อุปกรณ์',4,true],['CAT05','Lighting','การจัดการแสงและสี',5,true],['CAT06','Photo Editing','การแต่งภาพ',6,true],['CAT07','Professional Skills','การปฏิบัติงานและจรรยาบรรณ',7,true],['CAT08','Workflow','การจัดการงานภาพถ่าย',8,true]
+];
+const SKILL_NAMES = [
+ ['B01','CAT01','รู้จักส่วนประกอบของกล้อง','การระบุปุ่มและส่วนประกอบสำคัญของกล้อง','อธิบายหน้าที่ของส่วนประกอบกล้องได้','LV1','PRACTICAL'],['B02','CAT01','การใส่และถอดเลนส์อย่างถูกวิธี','ติดตั้งและถอดเลนส์อย่างปลอดภัย','สาธิตการเปลี่ยนเลนส์โดยปิดกล้องและไม่สัมผัสหน้าเซนเซอร์','LV1','PRACTICAL'],['B03','CAT01','การตั้งค่าความละเอียดภาพ','เลือกขนาดและคุณภาพไฟล์ภาพ','ตั้งค่าความละเอียดตามโจทย์','LV1','PRACTICAL'],['B04','CAT01','การใช้งานโหมดถ่ายภาพ','เลือกโหมดถ่ายภาพให้เหมาะสม','สาธิตการเลือกโหมด P, A/Av, S/Tv และ M','LV1','PRACTICAL'],['B05','CAT01','การตั้งค่า ISO','ควบคุมความไวแสง','เลือก ISO ให้เหมาะกับสภาพแสง','LV1','PRACTICAL'],['B06','CAT01','การตั้งค่า Shutter Speed','ควบคุมความเร็วชัตเตอร์','ถ่ายภาพหยุดการเคลื่อนไหวและภาพสื่อการเคลื่อนไหว','LV1','PRACTICAL'],['B07','CAT01','การตั้งค่า Aperture','ควบคุมรูรับแสงและระยะชัด','ถ่ายภาพให้ฉากหลังละลายและชัดลึก','LV1','PRACTICAL'],['B08','CAT01','Exposure Triangle','เข้าใจความสัมพันธ์ ISO Shutter และ Aperture','อธิบายและปรับค่าทั้งสามสัมพันธ์กัน','LV1','THEORY'],
+ ['C01','CAT02','กฎสามส่วน Rule of Thirds','จัดวางจุดสนใจตามแนวเส้นสามส่วน','ส่งภาพตัวอย่างที่จัดองค์ประกอบถูกต้อง','LV2','PORTFOLIO'],['C02','CAT02','การจัดองค์ประกอบภาพ','จัดสมดุลและพื้นที่ว่างในภาพ','ส่งภาพพร้อมอธิบายองค์ประกอบ','LV2','PORTFOLIO'],['C03','CAT02','การเลือกมุมกล้อง','เลือกมุมภาพให้เหมาะกับเนื้อหา','ถ่ายภาพหัวข้อเดียวกันอย่างน้อย 3 มุม','LV2','PRACTICAL'],['C04','CAT02','ระยะภาพ Wide Medium Close-up','เลือกขนาดภาพให้เหมาะกับเรื่องราว','ส่งภาพครบทั้งสามระยะ','LV2','PORTFOLIO'],['C05','CAT02','การถ่ายภาพบุคคล','จัดแสงและท่าทางบุคคล','ถ่ายภาพบุคคล 3 ภาพ','LV2','PORTFOLIO'],['C06','CAT02','การถ่ายภาพหมู่','จัดแถวและจัดองค์ประกอบภาพหมู่','ถ่ายภาพหมู่ให้เห็นทุกคนชัดเจน','LV2','PRACTICAL'],
+ ['E01','CAT03','การถ่ายภาพพิธีการ','บันทึกภาพช่วงสำคัญของพิธี','ส่งภาพลำดับเหตุการณ์ครบถ้วน','LV3','PORTFOLIO'],['E02','CAT03','การถ่ายภาพประธานและผู้บริหาร','ถ่ายภาพบุคคลสำคัญอย่างเหมาะสม','ถ่ายภาพขณะกล่าวเปิดและมอบรางวัล','LV3','PRACTICAL'],['E03','CAT03','การถ่ายภาพแคนดิด Candid','บันทึกอารมณ์และเหตุการณ์ตามธรรมชาติ','ส่งภาพแคนดิดที่ไม่รบกวนกิจกรรม','LV3','PORTFOLIO'],['E04','CAT03','การถ่ายภาพบูธกิจกรรม','ถ่ายภาพบูธและผู้ร่วมกิจกรรม','ส่งภาพมุมกว้างและภาพรายละเอียด','LV3','PORTFOLIO'],['E05','CAT03','การถ่ายภาพการแข่งขันกีฬา','จับจังหวะการเคลื่อนไหว','ส่งภาพแอ็กชันที่คมชัด','LV3','PRACTICAL'],['E06','CAT03','การถ่ายภาพกิจกรรมบนเวที','ถ่ายภาพบนเวทีภายใต้แสงที่เปลี่ยนแปลง','ส่งภาพผู้แสดงและภาพบรรยากาศ','LV3','PRACTICAL'],
+ ['Q01','CAT04','การใช้งานแฟลชภายนอก','ตั้งค่าแฟลชและทิศทางแสง','สาธิตการใช้แฟลชอย่างเหมาะสม','LV3','PRACTICAL'],['Q02','CAT04','การใช้เลนส์ Wide','เลือกใช้เลนส์มุมกว้าง','ถ่ายภาพสถานที่โดยไม่บิดเบือนเกินจำเป็น','LV2','PRACTICAL'],['Q03','CAT04','การใช้เลนส์ Telephoto','ใช้เลนส์ระยะไกล','ถ่ายภาพวัตถุระยะไกลคมชัด','LV3','PRACTICAL'],['Q04','CAT04','การใช้ขาตั้งกล้อง','ติดตั้งและใช้งานขาตั้งอย่างปลอดภัย','สาธิตการตั้งกล้องและจัดเก็บ','LV2','PRACTICAL'],['Q05','CAT04','การใช้ไฟต่อเนื่อง','จัดตำแหน่งไฟและปรับกำลังไฟ','จัดแสงบุคคลเบื้องต้น','LV3','PRACTICAL'],['Q06','CAT04','การดูแลรักษาอุปกรณ์','ทำความสะอาดและจัดเก็บอุปกรณ์','สาธิตการดูแลอุปกรณ์อย่างถูกต้อง','LV1','PRACTICAL'],
+ ['L01','CAT05','การวัดแสง','อ่านมาตรวัดแสง','ปรับค่าให้ได้แสงเหมาะสม','LV2','PRACTICAL'],['L02','CAT05','การใช้แสงธรรมชาติ','เลือกทิศทางและช่วงเวลาแสง','ถ่ายภาพโดยใช้แสงธรรมชาติ','LV2','PORTFOLIO'],['L03','CAT05','การถ่ายภาพย้อนแสง','ควบคุมแสงฉากหลังและตัวแบบ','ถ่ายภาพย้อนแสงโดยยังเห็นรายละเอียด','LV3','PRACTICAL'],['L04','CAT05','การถ่ายภาพในที่แสงน้อย','ลดการสั่นไหวและจัดการ Noise','ส่งภาพในที่แสงน้อยที่ใช้งานได้','LV3','PORTFOLIO'],['L05','CAT05','การใช้แฟลชร่วมกับแสงแวดล้อม','ผสมแสงแฟลชและแสงธรรมชาติ','สาธิตการบาลานซ์แสง','LV4','PRACTICAL'],
+ ['P01','CAT06','การคัดเลือกภาพ','เลือกภาพที่คมชัดและสื่อความหมาย','คัดภาพจากชุดภาพตัวอย่าง','LV2','PRACTICAL'],['P02','CAT06','การปรับแสงและความสว่าง','ปรับ Exposure และ Contrast','ส่งภาพก่อนและหลังปรับ','LV2','PORTFOLIO'],['P03','CAT06','การปรับสีและ White Balance','แก้ไขสีให้สมจริง','ส่งภาพที่ปรับ White Balance','LV3','PORTFOLIO'],['P04','CAT06','การครอปและจัดองค์ประกอบภาพ','ปรับกรอบภาพให้เหมาะสม','ส่งภาพก่อนและหลังครอป','LV2','PORTFOLIO'],['P05','CAT06','การส่งออกไฟล์ภาพ','กำหนดชนิดไฟล์และขนาดภาพ','ส่งออกไฟล์ตามข้อกำหนด','LV2','PRACTICAL'],
+ ['S01','CAT07','การตรงต่อเวลา','มาถึงก่อนเวลาและพร้อมปฏิบัติงาน','ประเมินจากการปฏิบัติงานจริง','LV1','PRACTICAL'],['S02','CAT07','การแต่งกายและความเหมาะสม','แต่งกายเหมาะสมกับกิจกรรม','ประเมินจากการปฏิบัติงานจริง','LV1','PRACTICAL'],['S03','CAT07','การสื่อสารและทำงานเป็นทีม','ประสานงานกับทีมและผู้จัดงาน','ประเมินจากสถานการณ์จริง','LV2','PRACTICAL'],['S04','CAT07','การรับผิดชอบอุปกรณ์','ตรวจนับและดูแลอุปกรณ์','ตรวจสอบก่อนและหลังใช้งาน','LV1','PRACTICAL'],['S05','CAT07','จรรยาบรรณและสิทธิส่วนบุคคล','เคารพความเป็นส่วนตัวและการใช้ภาพ','อธิบายแนวปฏิบัติและกรณีศึกษา','LV1','THEORY'],
+ ['W01','CAT08','การวางแผนก่อนถ่ายภาพ','ศึกษากำหนดการและรายการภาพ','จัดทำ Shot List เบื้องต้น','LV3','PRACTICAL'],['W02','CAT08','การจัดเก็บและตั้งชื่อไฟล์','จัดหมวดหมู่ไฟล์อย่างเป็นระบบ','ส่งโฟลเดอร์ตัวอย่างตามรูปแบบ','LV2','PRACTICAL'],['W03','CAT08','การสำรองข้อมูล','สำรองไฟล์อย่างปลอดภัย','สาธิตการสำรองไฟล์','LV3','PRACTICAL'],['W04','CAT08','การส่งมอบภาพตามกำหนด','ส่งภาพครบตามเวลา','ประเมินจากงานจริง','LV3','PRACTICAL'],['W05','CAT08','การตรวจสอบความครบถ้วนของภาพ','ตรวจสอบรายการภาพก่อนส่ง','ใช้ Checklist ตรวจงาน','LV3','PRACTICAL']
+];
+function doGet(){ return HtmlService.createHtmlOutputFromFile('Index').setTitle(APP.NAME).addMetaTag('viewport','width=device-width, initial-scale=1'); }
+function setupSystem(){
+ const props=PropertiesService.getScriptProperties(); let ss; const existing=props.getProperty(APP.PROP_DB);
+ if(existing){ try{ss=SpreadsheetApp.openById(existing);}catch(e){ss=null;} }
+ if(!ss){ss=SpreadsheetApp.create('KSPS Camera Team - Database');props.setProperty(APP.PROP_DB,ss.getId());}
+ Object.keys(SCHEMA).forEach(name=>{let sh=ss.getSheetByName(name);if(!sh)sh=ss.insertSheet(name);const headers=SCHEMA[name];if(sh.getLastRow()===0){sh.getRange(1,1,1,headers.length).setValues([headers]);sh.setFrozenRows(1);sh.getRange(1,1,1,headers.length).setFontWeight('bold').setBackground('#102b50').setFontColor('#ffffff');sh.autoResizeColumns(1,headers.length);}});
+ const first=ss.getSheets()[0]; if(first.getName()==='Sheet1'&&ss.getSheets().length>1)ss.deleteSheet(first);
+ seedIfEmpty_(ss);
+ let folderId=props.getProperty(APP.PROP_DRIVE);let folder;try{folder=folderId?DriveApp.getFolderById(folderId):null;}catch(e){folder=null;}if(!folder){folder=DriveApp.createFolder('KSPS Camera Team Files');props.setProperty(APP.PROP_DRIVE,folder.getId());}
+ return {success:true,message:'สร้างฐานข้อมูลและข้อมูลตัวอย่างเรียบร้อย',spreadsheetUrl:ss.getUrl(),driveFolderUrl:folder.getUrl(),sheets:Object.keys(SCHEMA).length};
+}
+function seedIfEmpty_(ss){
+ if(readAll_(ss,'Levels').length===0)writeRows_(ss,'Levels',LEVELS);
+ if(readAll_(ss,'Groups').length===0)writeRows_(ss,'Groups',GROUPS);
+ if(readAll_(ss,'SkillCategories').length===0)writeRows_(ss,'SkillCategories',CATEGORIES);
+ if(readAll_(ss,'Skills').length===0){const rows=SKILL_NAMES.map((s,i)=>['SK'+String(i+1).padStart(3,'0'),s[1],s[0],s[2],s[3],s[4],s[5],100,70,s[6],i+1,true,true]);writeRows_(ss,'Skills',rows);}
+ if(readAll_(ss,'LevelRequirements').length===0)writeRows_(ss,'LevelRequirements',[[uid_(),'LV1',8,0,0,70,true],[uid_(),'LV2',18,5,2,70,true],[uid_(),'LV3',32,20,8,75,true],[uid_(),'LV4',40,50,20,80,true]]);
+ if(readAll_(ss,'Settings').length===0)writeRows_(ss,'Settings',[['schoolName','โรงเรียนคลองพนสฤษดิ์พิทยา','ชื่อโรงเรียน',now_()],['appName',APP.NAME,'ชื่อระบบ',now_()],['timezone',APP.TZ,'เขตเวลา',now_()],['publicReviewEnabled','TRUE','เปิดรับความคิดเห็น',now_()]]);
+ if(readAll_(ss,'Students').length===0){const sample=[['STU001','68001','กิตติพงศ์','ใจดี','ต้น','ม.4','1','','GR02,GR03','2025-05-01','LV3','ACTIVE',true,'ชื่นชอบการถ่ายภาพกิจกรรม'],['STU002','68002','ณัฐธิดา','แสงทอง','ฟ้า','ม.3','2','','GR03,GR05','2025-06-15','LV2','ACTIVE',true,'สนใจการถ่ายภาพบุคคล'],['STU003','68003','ธนกร','มั่นคง','บอส','ม.5','1','','GR01,GR02','2024-05-10','LV4','ACTIVE',true,'สนใจการถ่ายภาพกีฬาและพิธีการ'],['STU004','68004','ปวีณ์','สุขใจ','พีช','ม.2','1','','GR03','2026-05-01','LV1','ACTIVE',true,'สมาชิกใหม่ของ SP Studio']];const t=now_();writeRows_(ss,'Students',sample.map(r=>[...r,t,t]));}
+ if(readAll_(ss,'Teachers').length===0)writeRows_(ss,'Teachers',[['TCH001','T001','ครูผู้ดูแลระบบ','ADMIN','ACTIVE',now_()],['TCH002','T002','ครูผู้สอนถ่ายภาพ','TEACHER','ACTIVE',now_()]]);
+ if(readAll_(ss,'Users').length===0){const users=[makeUser_('admin','ChangeMe123!','ADMIN','TCH001',true),makeUser_('T001','1234','TEACHER','TCH001',true),makeUser_('T002','1234','TEACHER','TCH002',true),makeUser_('68001','1234','STUDENT','STU001',true),makeUser_('68002','1234','STUDENT','STU002',true),makeUser_('68003','1234','STUDENT','STU003',true),makeUser_('68004','1234','STUDENT','STU004',true)];writeRows_(ss,'Users',users);}
+ if(readAll_(ss,'Events').length===0){const d=new Date();d.setDate(d.getDate()+3);const start=new Date(d);start.setHours(9,0,0,0);const end=new Date(d);end.setHours(12,0,0,0);writeRows_(ss,'Events',[['EVT001','กิจกรรมประชุมผู้ปกครอง','บันทึกภาพบรรยากาศและกิจกรรมบนเวที','โรงเรียน',start.toISOString(),end.toISOString(),'หอประชุม','TCH001','SCHEDULED',now_()],['EVT002','กิจกรรมฝึกทักษะถ่ายภาพ','ฝึกถ่ายภาพบุคคลและแคนดิด','ฝึกอบรม',new Date(Date.now()+7*86400000).toISOString(),new Date(Date.now()+7*86400000+7200000).toISOString(),'ห้องประชุมโสตฯ','TCH002','SCHEDULED',now_()]]);}
+ if(readAll_(ss,'Assignments').length===0)writeRows_(ss,'Assignments',[['ASN001','EVT001','STU001','TCH001','ถ่ายภาพบรรยากาศ',3,'ASSIGNED',now_()],['ASN002','EVT001','STU003','TCH001','ถ่ายภาพพิธีการ',3,'ASSIGNED',now_()],['ASN003','EVT002','STU002','TCH002','ฝึกถ่ายภาพบุคคล',2,'ASSIGNED',now_()]]);
+ if(readAll_(ss,'ExamRecords').length===0){const sk=readAll_(ss,'Skills');writeRows_(ss,'ExamRecords',[['EXM001','STU001',sk[0].skillId,'TCH001',now_(),85,'PASS','ตั้งค่ากล้องได้ถูกต้อง','',now_()],['EXM002','STU001',sk[1].skillId,'TCH001',now_(),90,'PASS','ปฏิบัติได้คล่องแคล่ว','',now_()],['EXM003','STU002',sk[0].skillId,'TCH002',now_(),75,'PASS','ผ่านเกณฑ์','',now_()]]);}
+ if(readAll_(ss,'SkillRecords').length===0){const exams=readAll_(ss,'ExamRecords');writeRows_(ss,'SkillRecords',exams.filter(x=>x.result==='PASS').map(x=>[uid_(),x.studentId,x.skillId,x.examId,'CERTIFIED',x.teacherId,now_()]));}
+ if(readAll_(ss,'WorkRecords').length===0)writeRows_(ss,'WorkRecords',[['WRK001','ASN001','STU001','EVT001',3,now_(),'PRESENT','APPROVED','TCH001','TCH001',now_(),'ตัวอย่างรายการอนุมัติแล้ว'],['WRK002','ASN002','STU003','EVT001',3,now_(),'PRESENT','APPROVED','TCH001','TCH001',now_(),'ตัวอย่างรายการอนุมัติแล้ว'],['WRK003','ASN003','STU002','EVT002',2,now_(),'PRESENT','PENDING','TCH002','','','รอครูอนุมัติ']]);
+}
+function makeUser_(username,password,role,ref,must){const salt=Utilities.getUuid();return [uid_(),username,hash_(password,salt),salt,role,ref,must,true,'',0,now_()];}
+function api(action,payload,token){try{payload=payload||{};switch(action){
+ case 'bootstrap':return ok_(publicBootstrap_());
+ case 'login':return login_(payload);
+ case 'logout':return logout_(token);
+ case 'changePassword':return changePassword_(token,payload);
+ case 'dashboard':return ok_(dashboard_(token));
+ case 'getStudent':return ok_(studentData_(token));
+ case 'getTeacherData':return ok_(teacherData_(token));
+  case 'getPublicCalendar':return ok_(publicCalendar_());
+  case 'uploadImage':return uploadImage_(token,payload);
+  case 'saveOwnProfile':return saveOwnProfile_(token,payload);
+  case 'evaluateAssignment':return evaluateAssignment_(token,payload);
+ case 'saveTeacherProfile':return saveTeacherProfile_(token,payload);
+ case 'studentCreateWork':return studentCreateWork_(token,payload);
+ case 'saveStudent':return saveStudent_(token,payload);
+  case 'deleteStudent':return deleteStudent_(token,payload);
+  case 'deleteEvent':return deleteEvent_(token,payload);
+  case 'deleteAssignment':return deleteAssignment_(token,payload);
+  case 'updateAssignment':return updateAssignment_(token,payload);
+ case 'saveEvent':return saveEvent_(token,payload);
+ case 'saveAssignment':return saveAssignment_(token,payload);
+ case 'recordExam':return recordExam_(token,payload);
+ case 'saveWork':return saveWork_(token,payload);
+ case 'approveWork':return approveWork_(token,payload);
+ case 'saveReview':return saveReview_(payload);
+ case 'getReviews':return ok_(getReviews_(payload.studentId,token));
+ case 'moderateReview':return moderateReview_(token,payload);
+ case 'saveReport':return saveReport_(token,payload);
+ case 'replyReport':return replyReport_(token,payload);
+ case 'promoteStudent':return promoteStudent_(token,payload);
+ case 'getSheetInfo':return getSheetInfo_(token);
+ default:throw new Error('ไม่พบคำสั่งที่ร้องขอ');
+ }}catch(e){return {success:false,message:e.message||String(e)};}}
+function login_(p){
+ const password=String(p.password||'');if(password.length<4)throw new Error('รหัสผ่านต้องมีอย่างน้อย 4 ตัวอักษร');
+ const ss=db_();const users=readAll_(ss,'Users');let u;
+ if(p.studentId){
+  const st=findById_(ss,'Students','studentId',p.studentId);if(!st)throw new Error('ไม่พบสมาชิก');
+  u=users.find(x=>String(x.referenceId)===String(st.studentId)&&x.role==='STUDENT'&&String(x.isActive)==='true');
+ }else if(p.teacherId){
+  const t=findById_(ss,'Teachers','teacherId',p.teacherId);const teacherRole=String(t?.role||'').toUpperCase();if(!t||t.status!=='ACTIVE'||!['TEACHER','ADMIN'].includes(teacherRole))throw new Error('ไม่พบรายชื่อบัญชีครูผู้ดูแลหรือครูผู้สอน');
+  u=users.find(x=>String(x.referenceId)===String(t.teacherId)&&String(x.role||'').toUpperCase()===teacherRole&&String(x.isActive)==='true');
+ }else{
+  const username=String(p.username||'').trim();if(!username)throw new Error('กรุณากรอกชื่อผู้ใช้');
+  u=users.find(x=>String(x.username).toLowerCase()===username.toLowerCase()&&String(x.isActive)==='true');
+ }
+ if(!u||hash_(password,u.passwordSalt)!==u.passwordHash){
+  if(u)updateById_(ss,'Users','userId',u.userId,{failedAttempts:Number(u.failedAttempts||0)+1});
+  throw new Error('ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง');
+ }
+ const token=Utilities.getUuid()+Utilities.getUuid();const session={userId:u.userId,username:u.username,role:u.role,referenceId:u.referenceId,createdAt:Date.now()};
+ CacheService.getScriptCache().put('sess_'+token,JSON.stringify(session),APP.SESSION_SECONDS);
+ updateById_(ss,'Users','userId',u.userId,{lastLogin:now_(),failedAttempts:0});
+ const data={token,role:u.role,username:u.username,mustChangePassword:String(u.mustChangePassword)==='true',profile:u.role==='STUDENT'?findById_(ss,'Students','studentId',u.referenceId):findById_(ss,'Teachers','teacherId',u.referenceId)};
+ audit_(session,'LOGIN','AUTH',u.userId,'','');return ok_(data,'เข้าสู่ระบบสำเร็จ');
+}
+function logout_(token){if(token)CacheService.getScriptCache().remove('sess_'+token);return ok_({},'ออกจากระบบแล้ว');}
+function session_(token){if(!token)throw new Error('กรุณาเข้าสู่ระบบ');const s=CacheService.getScriptCache().get('sess_'+token);if(!s)throw new Error('Session หมดอายุ กรุณาเข้าสู่ระบบใหม่');return JSON.parse(s);}
+function requireRole_(token,roles){const s=session_(token);if(roles.indexOf(s.role)<0)throw new Error('คุณไม่มีสิทธิ์ดำเนินการนี้');return s;}
+function changePassword_(token,p){const s=session_(token);if(String(p.newPassword||'').length<4)throw new Error('รหัสผ่านใหม่ต้องมีอย่างน้อย 4 ตัวอักษร');const ss=db_();const u=findById_(ss,'Users','userId',s.userId);if(!u||hash_(String(p.oldPassword||''),u.passwordSalt)!==u.passwordHash)throw new Error('รหัสผ่านเดิมไม่ถูกต้อง');const salt=Utilities.getUuid();updateById_(ss,'Users','userId',u.userId,{passwordSalt:salt,passwordHash:hash_(p.newPassword,salt),mustChangePassword:false});return ok_({},'เปลี่ยนรหัสผ่านเรียบร้อย');}
+function publicBootstrap_(){
+ const ss=db_(),studentsRaw=readAll_(ss,'Students'),works=readAll_(ss,'WorkRecords'),skillRecords=readAll_(ss,'SkillRecords'),levels=readAll_(ss,'Levels'),groups=readAll_(ss,'Groups'),events=readAll_(ss,'Events'),teachers=readAll_(ss,'Teachers');
+ const ctx={works,skillRecords,levels,groups,skills:readAll_(ss,'Skills'),categories:readAll_(ss,'SkillCategories'),exams:readAll_(ss,'ExamRecords')};
+ const students=studentsRaw.filter(s=>String(s.memberStatus)==='ACTIVE'&&String(s.publicProfile)==='true').map(s=>publicStudent_(s,ctx));
+ return {appName:APP.NAME,students,levels,groups,teachers:teachers.filter(t=>t.status==='ACTIVE'&&['TEACHER','ADMIN'].includes(String(t.role||'').toUpperCase())).map(t=>({teacherId:t.teacherId,teacherCode:t.teacherCode,fullName:t.fullName,role:t.role})),stats:{students:students.length,events:events.length,groups:groups.length}};
+}
+
+function publicStudent_(s,ctx){
+ const c=ctx||{},works=c.works||readAll_(db_(),'WorkRecords'),skillRecords=c.skillRecords||readAll_(db_(),'SkillRecords'),levels=c.levels||readAll_(db_(),'Levels');
+ const groups=c.groups||readAll_(db_(),'Groups'),skills=c.skills||readAll_(db_(),'Skills'),categories=c.categories||readAll_(db_(),'SkillCategories'),exams=c.exams||readAll_(db_(),'ExamRecords');
+ const approved=works.filter(w=>w.studentId===s.studentId&&w.workStatus==='APPROVED');
+ const certified=skillRecords.filter(x=>x.studentId===s.studentId&&x.certificationStatus==='CERTIFIED');
+ const level=levels.find(l=>l.levelId===s.currentLevelId)||{},groupIds=String(s.groupIds||'').split(',').filter(Boolean);
+ const skillDetails=skills.filter(k=>String(k.isActive)!=='false').map(k=>({skillId:k.skillId,skillCode:k.skillCode,skillName:k.skillName,categoryId:k.categoryId,passed:certified.some(r=>r.skillId===k.skillId),latestExam:exams.filter(e=>e.studentId===s.studentId&&e.skillId===k.skillId).sort((a,b)=>String(b.examDate).localeCompare(String(a.examDate)))[0]||null}));
+ return {studentId:s.studentId,studentCode:s.studentCode,firstName:s.firstName,lastName:s.lastName,nickname:s.nickname,classLevel:s.classLevel,room:s.room,photoUrl:s.photoUrl,joinDate:s.joinDate,currentLevelId:s.currentLevelId,levelName:level.levelName||'Beginner',levelCode:level.levelCode||'BEGINNER',experience:experience_(s.joinDate),events:new Set(approved.map(w=>w.eventId)).size,hours:approved.reduce((a,w)=>a+Number(w.actualHours||0),0),skills:certified.length,bio:s.bio,groupIds:s.groupIds||'',groupNames:groups.filter(g=>groupIds.includes(g.groupId)).map(g=>g.groupName),skillDetails,skillCategories:categories,approvedWorks:approved};
+}
+
+function dashboard_(token){const s=session_(token);if(s.role==='STUDENT')return studentData_(token);if(s.role==='ADMIN'||s.role==='TEACHER')return teacherData_(token);return publicBootstrap_();}
+function studentData_(token){
+ const s=requireRole_(token,['STUDENT']),ss=db_(),st=findById_(ss,'Students','studentId',s.referenceId);if(!st)throw new Error('ไม่พบข้อมูลนักเรียน');
+ const students=readAll_(ss,'Students'),events=readAll_(ss,'Events'),eventMap=Object.fromEntries(events.map(e=>[e.eventId,e]));
+ const skills=readAll_(ss,'Skills'),skillRecords=readAll_(ss,'SkillRecords'),exams=readAll_(ss,'ExamRecords'),assignments=readAll_(ss,'Assignments').filter(a=>a.studentId===st.studentId).map(a=>({...a,event:eventMap[a.eventId]||{}}));
+ const works=readAll_(ss,'WorkRecords').filter(w=>w.studentId===st.studentId).map(w=>({...w,eventName:(eventMap[w.eventId]||{}).eventName||w.eventName||w.eventId}));
+ const evals=readAll_(ss,'Evaluations').filter(e=>e.studentId===st.studentId),reviews=readAll_(ss,'PublicReviews').filter(r=>r.studentId===st.studentId&&r.moderationStatus==='APPROVED'&&String(r.isVisibleToStudent)==='true'),reports=readAll_(ss,'Reports').filter(r=>r.studentId===st.studentId),passed=skillRecords.filter(r=>r.studentId===st.studentId&&r.certificationStatus==='CERTIFIED'),studentExams=exams.filter(r=>r.studentId===st.studentId),level=readAll_(ss,'Levels').find(l=>l.levelId===st.currentLevelId)||{};
+ const summary=publicStudent_(st,{works:readAll_(ss,'WorkRecords'),skillRecords,levels:readAll_(ss,'Levels')});
+ return {profile:st,summary,level,categories:readAll_(ss,'SkillCategories').filter(c=>String(c.isActive)!=='false'),skills:skills.filter(k=>String(k.isActive)!=='false').map(k=>({...k,passed:passed.some(p=>p.skillId===k.skillId),latestExam:studentExams.filter(e=>e.skillId===k.skillId).sort((a,b)=>String(b.examDate).localeCompare(String(a.examDate)))[0]||null})),assignments,works,evaluations:evals,reviews,reports,progress:skills.length?Math.round(passed.length/skills.length*100):0};
+}
+
+function publicCalendar_(){
+ const ss=db_(),students=readAll_(ss,'Students'),teachers=readAll_(ss,'Teachers'),assignments=readAll_(ss,'Assignments'),works=readAll_(ss,'WorkRecords'),events=readAll_(ss,'Events');
+ const studentMap=Object.fromEntries(students.map(x=>[x.studentId,x])),teacherMap=Object.fromEntries(teachers.map(x=>[x.teacherId,x.fullName]));
+ const workMap=Object.fromEntries(works.map(w=>[w.assignmentId,w]));
+ return events.filter(e=>e.status!=='CANCELLED').map(e=>{
+  const assigned=assignments.filter(a=>a.eventId===e.eventId&&a.assignmentStatus!=='CANCELLED').sort((a,b)=>new Date(b.assignedAt||0)-new Date(a.assignedAt||0)).map(a=>{
+   const st=studentMap[a.studentId]||{},work=workMap[a.assignmentId]||{};
+   return {assignmentId:a.assignmentId,studentId:a.studentId,displayName:[st.firstName||'',st.nickname?'('+st.nickname+')':''].filter(Boolean).join(' ')||'สมาชิก',firstName:st.firstName||'',nickname:st.nickname||'',classLevel:st.classLevel||'',room:st.room||'',dutyName:a.dutyName||'ถ่ายภาพกิจกรรม',workStatus:work.workStatus||'',assignedAt:a.assignedAt||''};
+  });
+  return {...e,teacherName:teacherMap[e.teacherId]||e.teacherId||'รอครูตรวจสอบ',assignments:assigned};
+ }).sort((a,b)=>new Date(b.createdAt||b.startDateTime||0)-new Date(a.createdAt||a.startDateTime||0));
+}
+function teacherData_(token){
+ requireRole_(token,['ADMIN','TEACHER']);const ss=db_();
+ const rawStudents=readAll_(ss,'Students'),works=readAll_(ss,'WorkRecords'),levels=readAll_(ss,'Levels'),skillRecords=readAll_(ss,'SkillRecords'),teachers=readAll_(ss,'Teachers'),assignments=readAll_(ss,'Assignments'),eventsRaw=readAll_(ss,'Events'),exams=readAll_(ss,'ExamRecords');
+ const groups=readAll_(ss,'Groups'),skills=readAll_(ss,'Skills'),categories=readAll_(ss,'SkillCategories'),levelHistory=readAll_(ss,'LevelHistory'),evaluations=readAll_(ss,'Evaluations');
+ const ctx={works,levels,skillRecords,groups,skills,categories,exams};
+ const students=rawStudents.filter(s=>s.memberStatus==='ACTIVE').map(s=>({...publicStudent_(s,ctx),memberStatus:s.memberStatus}));
+ const teacherMap=Object.fromEntries(teachers.map(t=>[t.teacherId,t.fullName])),studentMap=Object.fromEntries(rawStudents.map(s=>[s.studentId,s]));
+ const workMap=Object.fromEntries(works.map(w=>[w.assignmentId,w]));
+ const events=eventsRaw.map(e=>({...e,teacherName:teacherMap[e.teacherId]||e.teacherId,assignments:assignments.filter(a=>a.eventId===e.eventId).map(a=>({...a,student:studentMap[a.studentId]||{},work:workMap[a.assignmentId]||null}))}));
+ return {students,teachers,groups,levels,skills,categories,skillRecords,levelHistory,exams,events,assignments,works,evaluations,reports:readAll_(ss,'Reports'),reviews:readAll_(ss,'PublicReviews'),stats:{students:students.length,events:events.length,approvedHours:works.filter(w=>w.workStatus==='APPROVED').reduce((a,w)=>a+Number(w.actualHours||0),0),pendingWorks:works.filter(w=>w.workStatus==='PENDING').length,exams:exams.length}};
+}
+
+function saveStudent_(token,p){const s=requireRole_(token,['ADMIN','TEACHER']);const ss=db_();const id=p.studentId||('STU'+Utilities.getUuid().slice(0,8).toUpperCase());if(p.studentId){const old=findById_(ss,'Students','studentId',id);if(!old)throw new Error('ไม่พบสมาชิก');updateById_(ss,'Students','studentId',id,{firstName:p.firstName,lastName:p.lastName,nickname:p.nickname,classLevel:p.classLevel,room:p.room,joinDate:p.joinDate,currentLevelId:p.currentLevelId,groupIds:(p.groupIds||[]).join(','),memberStatus:p.memberStatus||'ACTIVE',publicProfile:p.publicProfile!==false,bio:p.bio||'',photoUrl:p.photoUrl||old.photoUrl||'',updatedAt:now_()});audit_(s,'UPDATE','STUDENTS',id,JSON.stringify(old),JSON.stringify(p));}else{if(readAll_(ss,'Students').some(x=>String(x.studentCode)===String(p.studentCode)))throw new Error('รหัสนักเรียนนี้มีอยู่แล้ว');const row=[id,String(p.studentCode),p.firstName,p.lastName,p.nickname||'',p.classLevel||'',p.room||'',p.photoUrl||'',(p.groupIds||[]).join(','),p.joinDate||today_(),p.currentLevelId||'LV1','ACTIVE',p.publicProfile!==false,p.bio||'',now_(),now_()];append_(ss,'Students',row);const salt=Utilities.getUuid();append_(ss,'Users',[uid_(),String(p.studentCode),hash_('1234',salt),salt,'STUDENT',id,true,true,'',0,now_()]);audit_(s,'CREATE','STUDENTS',id,'',JSON.stringify(p));}return ok_({studentId:id},'บันทึกข้อมูลสมาชิกแล้ว');}
+
+function deleteStudent_(token,p){
+ const actor=requireRole_(token,['ADMIN','TEACHER']),ss=db_(),id=String(p.studentId||'');
+ if(!id)throw new Error('ไม่พบรหัสสมาชิกที่ต้องการลบ');
+ const student=findById_(ss,'Students','studentId',id);if(!student)throw new Error('ไม่พบข้อมูลตากกล้อง');
+ const assignmentIds=new Set(readAll_(ss,'Assignments').filter(x=>x.studentId===id).map(x=>x.assignmentId));
+ const workIds=new Set(readAll_(ss,'WorkRecords').filter(x=>x.studentId===id).map(x=>x.workId));
+ const removeMap={
+  Students:r=>r.studentId===id,Users:r=>r.referenceId===id&&r.role==='STUDENT',
+  Assignments:r=>r.studentId===id,WorkRecords:r=>r.studentId===id,
+  Evaluations:r=>r.studentId===id||workIds.has(r.workId),ExamRecords:r=>r.studentId===id,
+  SkillRecords:r=>r.studentId===id,LevelHistory:r=>r.studentId===id,Reports:r=>r.studentId===id,
+  PublicReviews:r=>r.studentId===id,Notifications:r=>r.referenceId===id
+ };
+ Object.keys(removeMap).forEach(name=>deleteRowsWhere_(ss,name,removeMap[name]));
+ audit_(actor,'DELETE_GRADUATED_STUDENT','STUDENTS',id,JSON.stringify({studentCode:student.studentCode,name:student.firstName+' '+student.lastName,deletedAssignments:assignmentIds.size,deletedWorks:workIds.size}),'ลบข้อมูลสมาชิกและประวัติที่เกี่ยวข้อง');
+ return ok_({studentId:id},'ลบข้อมูลตากกล้องและประวัติที่เกี่ยวข้องแล้ว');
+}
+function deleteEvent_(token,p){
+ const actor=requireRole_(token,['ADMIN','TEACHER']),ss=db_(),id=String(p.eventId||''),ev=findById_(ss,'Events','eventId',id);
+ if(!ev)throw new Error('ไม่พบกิจกรรม');
+ const workIds=new Set(readAll_(ss,'WorkRecords').filter(w=>w.eventId===id).map(w=>w.workId));
+ deleteRowsWhere_(ss,'Evaluations',r=>workIds.has(r.workId));
+ deleteRowsWhere_(ss,'WorkRecords',r=>r.eventId===id);deleteRowsWhere_(ss,'Assignments',r=>r.eventId===id);deleteRowsWhere_(ss,'Events',r=>r.eventId===id);
+ audit_(actor,'DELETE','EVENTS',id,JSON.stringify(ev),'ลบกิจกรรมพร้อมรายการมอบหมายและประวัติการปฏิบัติงาน');
+ return ok_({},'ลบกิจกรรมและข้อมูลการมอบหมายที่เกี่ยวข้องแล้ว');
+}
+function deleteAssignment_(token,p){
+ const actor=requireRole_(token,['ADMIN','TEACHER']),ss=db_(),id=String(p.assignmentId||''),a=findById_(ss,'Assignments','assignmentId',id);
+ if(!a)throw new Error('ไม่พบรายการมอบหมาย');
+ const workIds=new Set(readAll_(ss,'WorkRecords').filter(w=>w.assignmentId===id).map(w=>w.workId));
+ deleteRowsWhere_(ss,'Evaluations',r=>workIds.has(r.workId));deleteRowsWhere_(ss,'WorkRecords',r=>r.assignmentId===id);deleteRowsWhere_(ss,'Assignments',r=>r.assignmentId===id);
+ audit_(actor,'DELETE','ASSIGNMENTS',id,JSON.stringify(a),'ลบรายการมอบหมายพร้อมประวัติการทำงาน');
+ return ok_({},'ลบรายการมอบหมายแล้ว');
+}
+function updateAssignment_(token,p){
+ const actor=requireRole_(token,['ADMIN','TEACHER']),ss=db_(),id=String(p.assignmentId||''),a=findById_(ss,'Assignments','assignmentId',id);
+ if(!a)throw new Error('ไม่พบรายการมอบหมาย');
+ if(a.assignmentStatus==='COMPLETED')throw new Error('รายการนี้เสร็จสิ้นแล้ว ไม่สามารถแก้ไขการมอบหมายได้');
+ updateById_(ss,'Assignments','assignmentId',id,{dutyName:String(p.dutyName||a.dutyName),expectedHours:Number(p.expectedHours||a.expectedHours||0),assignedAt:now_()});
+ audit_(actor,'UPDATE','ASSIGNMENTS',id,JSON.stringify(a),JSON.stringify(p));return ok_({},'แก้ไขการมอบหมายแล้ว');
+}
+function deleteRowsWhere_(ss,name,predicate){
+ const sh=ss.getSheetByName(name);if(!sh||sh.getLastRow()<2)return 0;
+ const values=sh.getDataRange().getValues(),headers=values.shift();
+ const kept=values.filter(row=>{const obj={};headers.forEach((h,i)=>obj[h]=serialize_(row[i]));return !predicate(obj);});
+ const removed=values.length-kept.length;if(!removed)return 0;
+ sh.getRange(2,1,sh.getLastRow()-1,headers.length).clearContent();
+ if(kept.length)sh.getRange(2,1,kept.length,headers.length).setValues(kept);
+ invalidateReadCache_(ss,name);return removed;
+}
+
+function saveEvent_(token,p){const s=requireRole_(token,['ADMIN','TEACHER']);const ss=db_();const id=p.eventId||uid_();const row={eventId:id,eventName:p.eventName,description:p.description||'',eventType:p.eventType||'โรงเรียน',startDateTime:p.startDateTime,endDateTime:p.endDateTime,location:p.location||'',teacherId:s.referenceId,status:p.status||'SCHEDULED',createdAt:now_()};if(p.eventId)updateById_(ss,'Events','eventId',id,row);else appendObject_(ss,'Events',row);audit_(s,p.eventId?'UPDATE':'CREATE','EVENTS',id,'',JSON.stringify(row));return ok_({eventId:id},'บันทึกกิจกรรมแล้ว');}
+function saveAssignment_(token,p){const s=requireRole_(token,['ADMIN','TEACHER']);const ss=db_();const event=findById_(ss,'Events','eventId',p.eventId);if(!event)throw new Error('ไม่พบกิจกรรม');const rows=(p.studentIds||[]).map(studentId=>{if(!findById_(ss,'Students','studentId',studentId))throw new Error('ไม่พบนักเรียน '+studentId);return [uid_(),p.eventId,studentId,s.referenceId,p.dutyName||'ถ่ายภาพกิจกรรม',Number(p.expectedHours||0),'ASSIGNED',now_()];});if(!rows.length)throw new Error('กรุณาเลือกตากกล้องอย่างน้อย 1 คน');writeRows_(ss,'Assignments',rows);return ok_({count:rows.length},'มอบหมายงานเรียบร้อย');}
+function recordExam_(token,p){const s=requireRole_(token,['ADMIN','TEACHER']);const ss=db_();const student=findById_(ss,'Students','studentId',p.studentId);const skill=findById_(ss,'Skills','skillId',p.skillId);if(!student||!skill)throw new Error('ข้อมูลนักเรียนหรือทักษะไม่ถูกต้อง');const score=Number(p.score);if(score<0||score>Number(skill.fullScore))throw new Error('คะแนนไม่อยู่ในช่วงที่กำหนด');const result=score>=Number(skill.passingScore)?'PASS':'FAIL';const id=uid_();append_(ss,'ExamRecords',[id,p.studentId,p.skillId,s.referenceId,now_(),score,result,p.feedback||'',p.evidenceUrl||'',now_()]);if(result==='PASS'){const existing=readAll_(ss,'SkillRecords').find(x=>x.studentId===p.studentId&&x.skillId===p.skillId&&x.certificationStatus==='CERTIFIED');if(!existing)append_(ss,'SkillRecords',[uid_(),p.studentId,p.skillId,id,'CERTIFIED',s.referenceId,now_()]);}audit_(s,'CREATE','EXAMS',id,'',JSON.stringify(p));return ok_({examId:id,result},result==='PASS'?'สอบผ่านและรับรองทักษะแล้ว':'บันทึกผลสอบแล้ว: ต้องฝึกเพิ่มเติม');}
+function saveWork_(token,p){const s=requireRole_(token,['ADMIN','TEACHER']);const ss=db_();const a=findById_(ss,'Assignments','assignmentId',p.assignmentId);if(!a)throw new Error('ไม่พบรายการมอบหมาย');const existing=readAll_(ss,'WorkRecords').find(w=>w.assignmentId===p.assignmentId);if(existing)throw new Error('รายการนี้มีบันทึกผลปฏิบัติงานแล้ว');const id=uid_();append_(ss,'WorkRecords',[id,a.assignmentId,a.studentId,a.eventId,Number(p.actualHours||0),p.workDate||today_(),p.attendanceStatus||'PRESENT','PENDING',s.referenceId,'','','รออนุมัติ']);return ok_({workId:id},'บันทึกผลปฏิบัติงานแล้ว รอครูอนุมัติชั่วโมง');}
+function approveWork_(token,p){const s=requireRole_(token,['ADMIN','TEACHER']);const ss=db_();const w=findById_(ss,'WorkRecords','workId',p.workId);if(!w)throw new Error('ไม่พบรายการปฏิบัติงาน');if(w.workStatus==='APPROVED')throw new Error('รายการนี้อนุมัติแล้ว ไม่สามารถอนุมัติซ้ำได้');const status=p.approve?'APPROVED':'REJECTED';updateById_(ss,'WorkRecords','workId',p.workId,{workStatus:status,approvedBy:p.approve?s.referenceId:'',approvedAt:p.approve?now_():'',remarks:p.remarks||w.remarks});
+ if(p.approve&&w.assignmentId){updateById_(ss,'Assignments','assignmentId',w.assignmentId,{assignmentStatus:'COMPLETED'});const others=readAll_(ss,'Assignments').filter(a=>a.eventId===w.eventId);if(others.length&&others.every(a=>a.assignmentStatus==='COMPLETED'))updateById_(ss,'Events','eventId',w.eventId,{status:'COMPLETED'});}
+ audit_(s,status,'WORK',p.workId,JSON.stringify(w),JSON.stringify(p));return ok_({},status==='APPROVED'?'อนุมัติชั่วโมงแล้ว':'ปฏิเสธรายการแล้ว');}
+function uploadImage_(token,p){
+ const s=session_(token);
+ if(!['STUDENT','ADMIN','TEACHER'].includes(s.role))throw new Error('ไม่มีสิทธิ์อัปโหลดรูปภาพ');
+ const dataUrl=String(p.dataUrl||'');
+ const match=dataUrl.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
+ if(!match)throw new Error('รองรับเฉพาะไฟล์ JPG, PNG และ WEBP');
+ const bytes=Utilities.base64Decode(match[2]);
+ if(bytes.length>5*1024*1024)throw new Error('รูปภาพต้องมีขนาดไม่เกิน 5 MB');
+ const folderId=PropertiesService.getScriptProperties().getProperty(APP.PROP_DRIVE);
+ if(!folderId)throw new Error('ไม่พบโฟลเดอร์จัดเก็บไฟล์ กรุณารัน setupSystem()');
+ const mime=match[1];const ext=mime==='image/png'?'png':mime==='image/webp'?'webp':'jpg';
+ const safeName=String(p.fileName||'profile').replace(/[^a-zA-Z0-9ก-๙._-]/g,'_').slice(0,60);
+ const blob=Utilities.newBlob(bytes,mime,Date.now()+'_'+safeName+'.'+ext);
+ const file=DriveApp.getFolderById(folderId).createFile(blob);
+ file.setSharing(DriveApp.Access.ANYONE_WITH_LINK,DriveApp.Permission.VIEW);
+ const url='https://drive.google.com/uc?export=view&id='+file.getId();
+ audit_(s,'UPLOAD','FILES',file.getId(),'','PROFILE_IMAGE');
+ return ok_({fileId:file.getId(),url},'อัปโหลดรูปภาพเรียบร้อย');
+}
+function saveOwnProfile_(token,p){
+ const s=requireRole_(token,['STUDENT']);const ss=db_();
+ const st=findById_(ss,'Students','studentId',s.referenceId);if(!st)throw new Error('ไม่พบข้อมูลนักเรียน');
+ const patch={firstName:String(p.firstName||st.firstName).trim(),lastName:String(p.lastName||st.lastName).trim(),nickname:String(p.nickname||'').trim(),classLevel:String(p.classLevel||st.classLevel).trim(),room:String(p.room||st.room).trim(),bio:String(p.bio||'').slice(0,500),updatedAt:now_()};
+ if(p.photoUrl)patch.photoUrl=String(p.photoUrl);
+ if(!patch.firstName||!patch.lastName)throw new Error('กรุณากรอกชื่อและนามสกุล');
+ const old=JSON.stringify(st);updateById_(ss,'Students','studentId',st.studentId,patch);
+ audit_(s,'UPDATE_OWN_PROFILE','STUDENTS',st.studentId,old,JSON.stringify(patch));
+ return ok_({},'บันทึกข้อมูลส่วนตัวเรียบร้อย');
+}
+function evaluateAssignment_(token,p){
+ const s=requireRole_(token,['ADMIN','TEACHER']);const ss=db_();
+ const a=findById_(ss,'Assignments','assignmentId',p.assignmentId);if(!a)throw new Error('ไม่พบรายการมอบหมาย');
+ const event=findById_(ss,'Events','eventId',a.eventId);if(!event)throw new Error('ไม่พบกิจกรรม');
+ const hours=Number(p.actualHours);if(!isFinite(hours)||hours<0||hours>24)throw new Error('ชั่วโมงปฏิบัติงานต้องอยู่ระหว่าง 0–24 ชั่วโมง');
+ const comment=String(p.feedback||'').trim();if(!comment)throw new Error('กรุณากรอกความคิดเห็นประเมินผล');
+ const score=Math.max(1,Math.min(5,Number(p.rating||5)));
+ const records=readAll_(ss,'WorkRecords');let w=records.find(x=>x.assignmentId===a.assignmentId);
+ if(w){
+  updateById_(ss,'WorkRecords','workId',w.workId,{actualHours:hours,workDate:p.workDate||today_(),attendanceStatus:p.attendanceStatus||'PRESENT',workStatus:'APPROVED',evaluatedBy:s.referenceId,approvedBy:s.referenceId,approvedAt:now_(),remarks:comment});
+ }else{
+  const id=uid_();append_(ss,'WorkRecords',[id,a.assignmentId,a.studentId,a.eventId,hours,p.workDate||today_(),p.attendanceStatus||'PRESENT','APPROVED',s.referenceId,s.referenceId,now_(),comment]);w={workId:id};
+ }
+ append_(ss,'Evaluations',[uid_(),w.workId,a.studentId,s.referenceId,'','','','','','',score*20,comment,now_()]);
+ updateById_(ss,'Assignments','assignmentId',a.assignmentId,{assignmentStatus:'COMPLETED'});
+ const all=readAll_(ss,'Assignments').filter(x=>x.eventId===a.eventId);
+ const done=all.length>0&&all.every(x=>x.assignmentStatus==='COMPLETED');
+ if(done)updateById_(ss,'Events','eventId',a.eventId,{status:'COMPLETED'});
+ audit_(s,'EVALUATE_AND_APPROVE','WORK',w.workId,'',JSON.stringify({assignmentId:a.assignmentId,hours,score,comment}));
+ return ok_({workId:w.workId,eventCompleted:done},'บันทึกผลประเมินและอนุมัติชั่วโมงแล้ว');
+}
+function saveReview_(p){const ss=db_();const st=findById_(ss,'Students','studentId',p.studentId);if(!st||st.memberStatus!=='ACTIVE')throw new Error('ไม่พบสมาชิก');const rating=Number(p.rating);if(rating<1||rating>5)throw new Error('คะแนนต้องอยู่ระหว่าง 1–5');if(String(p.comment||'').length>1000)throw new Error('ความคิดเห็นยาวเกินกำหนด');append_(ss,'PublicReviews',[uid_(),p.studentId,rating,String(p.comment||''),String(p.reviewerName||'ผู้เยี่ยมชม').slice(0,60),now_(),'PENDING',false,false]);return ok_({},'ส่งความคิดเห็นแล้ว ข้อความจะปรากฏหลังครูตรวจสอบ');}
+function getReviews_(studentId,token){const ss=db_();let rows=readAll_(ss,'PublicReviews').filter(r=>r.studentId===studentId);if(token){const s=session_(token);if(s.role==='ADMIN'||s.role==='TEACHER'||s.referenceId===studentId)return rows;}return rows.filter(r=>r.moderationStatus==='APPROVED');}
+function moderateReview_(token,p){const s=requireRole_(token,['ADMIN','TEACHER']);const ss=db_();const r=findById_(ss,'PublicReviews','reviewId',p.reviewId);if(!r)throw new Error('ไม่พบความคิดเห็น');updateById_(ss,'PublicReviews','reviewId',p.reviewId,{moderationStatus:p.approve?'APPROVED':'REJECTED',isVisibleToStudent:!!p.approve,isVisibleToTeacher:true});audit_(s,p.approve?'APPROVE':'REJECT','REVIEWS',p.reviewId,'',JSON.stringify(p));return ok_({},'ปรับสถานะความคิดเห็นแล้ว');}
+function saveReport_(token,p){const s=requireRole_(token,['STUDENT']);const id=uid_();append_(db_(),'Reports',[id,s.referenceId,p.category||'อื่น ๆ',p.subject,p.detail,p.attachmentUrl||'','OPEN','', '',now_(),now_()]);return ok_({reportId:id},'ส่งเรื่องถึงครูเรียบร้อย');}
+function replyReport_(token,p){const s=requireRole_(token,['ADMIN','TEACHER']);const ss=db_();const r=findById_(ss,'Reports','reportId',p.reportId);if(!r)throw new Error('ไม่พบเรื่องที่แจ้ง');updateById_(ss,'Reports','reportId',p.reportId,{response:p.response,status:p.status||'IN_PROGRESS',assignedTeacherId:s.referenceId,updatedAt:now_()});return ok_({},'บันทึกการตอบกลับแล้ว');}
+function promoteStudent_(token,p){const s=requireRole_(token,['ADMIN','TEACHER']);const ss=db_();const st=findById_(ss,'Students','studentId',p.studentId);const next=findById_(ss,'Levels','levelId',p.toLevelId);if(!st||!next)throw new Error('ข้อมูลไม่ถูกต้อง');const old=st.currentLevelId;const req=readAll_(ss,'LevelRequirements').find(x=>x.levelId===next.levelId);const passed=readAll_(ss,'SkillRecords').filter(x=>x.studentId===st.studentId&&x.certificationStatus==='CERTIFIED').length;const works=readAll_(ss,'WorkRecords').filter(x=>x.studentId===st.studentId&&x.workStatus==='APPROVED');const hours=works.reduce((a,w)=>a+Number(w.actualHours||0),0);const events=new Set(works.map(w=>w.eventId)).size;if(req&&(passed<Number(req.requiredSkillCount)||hours<Number(req.requiredHours)||events<Number(req.requiredEvents)))throw new Error('ยังไม่ผ่านเงื่อนไข: ทักษะ '+passed+'/'+req.requiredSkillCount+', ชั่วโมง '+hours+'/'+req.requiredHours+', กิจกรรม '+events+'/'+req.requiredEvents);updateById_(ss,'Students','studentId',st.studentId,{currentLevelId:next.levelId,updatedAt:now_()});append_(ss,'LevelHistory',[uid_(),st.studentId,old,next.levelId,s.referenceId,now_(),p.remarks||'']);return ok_({},'อนุมัติเลื่อนระดับแล้ว');}
+function getSheetInfo_(token){requireRole_(token,['ADMIN']);const ss=db_();return ok_({url:ss.getUrl(),id:ss.getId(),sheets:Object.keys(SCHEMA)});}
+function db_(){const id=PropertiesService.getScriptProperties().getProperty(APP.PROP_DB);if(!id)throw new Error('ยังไม่ได้สร้างฐานข้อมูล กรุณารัน setupSystem() ก่อน');return SpreadsheetApp.openById(id);}
+function readAll_(ss,name){
+ if(typeof _READ_CACHE==='undefined') _READ_CACHE={};
+ const key=ss.getId()+'::'+name;if(_READ_CACHE[key])return _READ_CACHE[key];
+ const sh=ss.getSheetByName(name);if(!sh||sh.getLastRow()<2)return (_READ_CACHE[key]=[]);
+ const values=sh.getRange(1,1,sh.getLastRow(),sh.getLastColumn()).getValues(),headers=values.shift();
+ return (_READ_CACHE[key]=values.filter(r=>r.some(v=>v!==''&&v!==null)).map(r=>{const o={};headers.forEach((h,i)=>o[h]=serialize_(r[i]));return o;}));
+}
+
+function serialize_(v){return v instanceof Date?v.toISOString():v;}
+function invalidateReadCache_(ss,name){if(typeof _READ_CACHE!=='undefined')delete _READ_CACHE[ss.getId()+'::'+name];}
+function writeRows_(ss,name,rows){if(!rows.length)return;const sh=ss.getSheetByName(name);sh.getRange(sh.getLastRow()+1,1,rows.length,rows[0].length).setValues(rows);invalidateReadCache_(ss,name);}
+function append_(ss,name,row){ss.getSheetByName(name).appendRow(row);invalidateReadCache_(ss,name);}
+function appendObject_(ss,name,obj){const headers=SCHEMA[name];append_(ss,name,headers.map(h=>obj[h]===undefined?'':obj[h]));}
+function findById_(ss,name,key,id){return readAll_(ss,name).find(r=>String(r[key])===String(id));}
+function updateById_(ss,name,key,id,patch){
+ const sh=ss.getSheetByName(name);if(!sh)throw new Error('ไม่พบชีต '+name);
+ const vals=sh.getDataRange().getValues(),headers=vals[0]||[],ki=headers.indexOf(key);
+ if(ki<0)throw new Error('ไม่พบคอลัมน์ '+key);
+ for(let i=1;i<vals.length;i++){
+  if(String(vals[i][ki])===String(id)){
+   const row=vals[i].slice();Object.keys(patch).forEach(k=>{const ci=headers.indexOf(k);if(ci>=0)row[ci]=patch[k];});
+   sh.getRange(i+1,1,1,headers.length).setValues([row]);invalidateReadCache_(ss,name);return true;
+  }
+ }
+ throw new Error('ไม่พบข้อมูลสำหรับแก้ไข');
+}
+
+function uid_(){return Utilities.getUuid();}function now_(){return new Date().toISOString();}function today_(){return Utilities.formatDate(new Date(),APP.TZ,'yyyy-MM-dd');}
+function hash_(password,salt){const bytes=Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,salt+'|'+password,Utilities.Charset.UTF_8);return bytes.map(b=>('0'+((b+256)%256).toString(16)).slice(-2)).join('');}
+function experience_(date){if(!date)return '-';const start=new Date(date);if(isNaN(start))return '-';let y=new Date().getFullYear()-start.getFullYear(),m=new Date().getMonth()-start.getMonth(),d=new Date().getDate()-start.getDate();if(d<0){m--;d+=new Date(new Date().getFullYear(),new Date().getMonth(),0).getDate();}if(m<0){y--;m+=12;}return `${y} ปี ${m} เดือน ${d} วัน`;}
+function audit_(s,action,module,ref,oldV,newV){try{append_(db_(),'AuditLogs',[uid_(),s.userId,action,module,ref,String(oldV||''),String(newV||''),now_()]);}catch(e){}}
+function ok_(data,message){return {success:true,message:message||'สำเร็จ',data:data};}
+
+function saveTeacherProfile_(token,p){
+ const actor=requireRole_(token,['ADMIN','TEACHER']);const ss=db_();
+ const target=findById_(ss,'Students','studentId',p.studentId);if(!target)throw new Error('ไม่พบข้อมูลตากกล้อง');
+ const patch={studentCode:String(p.studentCode||target.studentCode).trim(),firstName:String(p.firstName||'').trim(),lastName:String(p.lastName||'').trim(),nickname:String(p.nickname||'').trim(),classLevel:String(p.classLevel||target.classLevel),room:String(p.room||target.room),joinDate:p.joinDate||target.joinDate,currentLevelId:p.currentLevelId||target.currentLevelId,groupIds:Array.isArray(p.groupIds)?p.groupIds.join(','):String(p.groupIds||target.groupIds),bio:String(p.bio||'').slice(0,500),photoUrl:String(p.photoUrl||target.photoUrl||''),updatedAt:now_()};
+ if(!patch.firstName||!patch.lastName||!patch.studentCode)throw new Error('กรุณากรอกชื่อ นามสกุล และรหัสนักเรียน');
+ const duplicate=readAll_(ss,'Students').find(x=>x.studentId!==target.studentId&&String(x.studentCode)===patch.studentCode);if(duplicate)throw new Error('รหัสนักเรียนนี้มีอยู่แล้ว');
+ const old=JSON.stringify(target);updateById_(ss,'Students','studentId',target.studentId,patch);
+ const user=readAll_(ss,'Users').find(x=>x.referenceId===target.studentId&&x.role==='STUDENT');
+ if(user&&user.username!==patch.studentCode)updateById_(ss,'Users','userId',user.userId,{username:patch.studentCode});
+ audit_(actor,'TEACHER_UPDATE_PROFILE','STUDENTS',target.studentId,old,JSON.stringify(patch));return ok_({},'แก้ไขข้อมูลตากกล้องเรียบร้อย');
+}
+function studentCreateWork_(token,p){
+ const actor=requireRole_(token,['STUDENT']);const ss=db_();
+ const name=String(p.eventName||'').trim();if(!name)throw new Error('กรุณากรอกชื่อกิจกรรม');
+ const start=new Date(p.startDateTime);const end=p.endDateTime?new Date(p.endDateTime):new Date(start.getTime()+Number(p.actualHours||1)*3600000);
+ if(isNaN(start)||isNaN(end)||end<=start)throw new Error('วันและเวลากิจกรรมไม่ถูกต้อง');
+ const hours=Number(p.actualHours);if(!isFinite(hours)||hours<=0||hours>24)throw new Error('ชั่วโมงต้องมากกว่า 0 และไม่เกิน 24 ชั่วโมง');
+ const eventId=uid_(),assignmentId=uid_(),workId=uid_(),stamp=now_();
+ appendObject_(ss,'Events',{eventId,eventName:name,description:String(p.description||''),eventType:String(p.eventType||'กิจกรรมที่ตากกล้องเข้าร่วม'),startDateTime:start.toISOString(),endDateTime:end.toISOString(),location:String(p.location||''),teacherId:'',status:'PENDING_APPROVAL',createdAt:stamp});
+ append_(ss,'Assignments',[assignmentId,eventId,actor.referenceId,'',String(p.dutyName||'ถ่ายภาพกิจกรรม'),hours,'PENDING_APPROVAL',stamp]);
+ append_(ss,'WorkRecords',[workId,assignmentId,actor.referenceId,eventId,hours,p.workDate||today_(),'PRESENT','PENDING','', '', '',String(p.remarks||'รอครูตรวจสอบและอนุมัติ')]);
+ audit_(actor,'STUDENT_SUBMIT_WORK','EVENTS',eventId,'',JSON.stringify({eventName:name,hours}));
+ return ok_({eventId,assignmentId,workId},'ส่งกิจกรรมและชั่วโมงให้ครูตรวจสอบแล้ว');
+}
